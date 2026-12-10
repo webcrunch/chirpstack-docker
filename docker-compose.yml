@@ -17,6 +17,14 @@ services:
     image: chirpstack/chirpstack:4.10.1
     command: -c /etc/chirpstack
     restart: unless-stopped
+    # Healthy when the API/UI answers on 8080.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
     volumes:
       - ./configuration/chirpstack:/etc/chirpstack
       - ./lorawan-devices:/opt/lorawan-devices
@@ -37,6 +45,15 @@ services:
   chirpstack-gateway-bridge:
     image: chirpstack/chirpstack-gateway-bridge:4
     restart: unless-stopped
+    # Healthy when its Prometheus metrics page answers (the UDP bridge has no other HTTP). The page is
+    # only inside the container network; no port is published for it.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
     ports:
       - "1700:1700/udp"
     networks:
@@ -47,12 +64,23 @@ services:
       - INTEGRATION__MQTT__EVENT_TOPIC_TEMPLATE=eu868/gateway/{{ .GatewayID }}/event/{{ .EventType }}
       - INTEGRATION__MQTT__STATE_TOPIC_TEMPLATE=eu868/gateway/{{ .GatewayID }}/state/{{ .StateType }}
       - INTEGRATION__MQTT__COMMAND_TOPIC_TEMPLATE=eu868/gateway/{{ .GatewayID }}/command/#
+      # The metrics page the healthcheck asks for
+      - METRICS__PROMETHEUS__ENDPOINT_ENABLED=true
+      - METRICS__PROMETHEUS__BIND=0.0.0.0:9100
     depends_on:
       - mosquitto
 
   chirpstack-gateway-bridge-basicstation:
     image: chirpstack/chirpstack-gateway-bridge:4
     restart: unless-stopped
+    # Healthy when the websocket listener answers HTTP at all (a plain GET gets 400).
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S -q -O /dev/null http://127.0.0.1:3001/ 2>&1 | grep -q HTTP/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
     command: -c /etc/chirpstack-gateway-bridge/chirpstack-gateway-bridge-basicstation-eu868.toml
     networks:
       - chirpstack
@@ -66,6 +94,14 @@ services:
   chirpstack-rest-api:
     image: chirpstack/chirpstack-rest-api:4
     restart: unless-stopped
+    # Healthy when the REST API answers on 8090.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
     command: --server chirpstack:8080 --bind 0.0.0.0:8090 --insecure
     ports:
       - "127.0.0.1:8090:8090"
@@ -77,6 +113,14 @@ services:
   postgres:
     image: postgres:14-alpine
     restart: unless-stopped
+    # Healthy when Postgres accepts connections.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
     networks:
       - chirpstack
     volumes:
@@ -89,6 +133,14 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # Healthy when Redis answers PING.
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
     networks:
       - chirpstack
     command: redis-server --save 300 1 --save 60 100 --appendonly no
@@ -102,6 +154,14 @@ services:
     networks:
       - chirpstack
     restart: unless-stopped
+    # Healthy when the broker hands out its own uptime topic.
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-h", "127.0.0.1", "-t", "$$SYS/broker/uptime", "-C", "1", "-W", "3"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
     ports:
       - "127.0.0.1:1883:1883"
     volumes:
@@ -117,6 +177,14 @@ services:
   influxdb:
     image: influxdb:2.7.3
     restart: unless-stopped
+    # Healthy when InfluxDB answers ping.
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
     ports:
       - "127.0.0.1:8086:8086"
     networks:
